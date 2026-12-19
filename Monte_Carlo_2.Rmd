@@ -125,13 +125,112 @@ TUTAJ EWENTUALNIE MOŻNA ZROBIĆ JAKĄŚ ANALIZĘ JAKIE C NAJLEPIEJ WYBRAĆ. ZOB
 
 W raporcie został wykorzystany set.seed(117) w celu zachowania reprodukowalności wyników.
 
-$I_{n,C} = \mathbb{E}[A_{n,C}]$
 
 \newpage
 
 
 
+#  Opis modelu
 
+## Ruch Browna i geometryczny ruch Browna
+
+W projekcie wykorzystywany jest standardowy ruch Browna
+$B=(B(t))_{t\in[0,1]}$, dla którego:
+\[
+B(0)=0,\qquad
+\mathbb{E}[B(t)]=0.
+\]
+
+
+Rozpatrywane są równo oddalone od siebie punkty czasowe:
+
+$t_i=\frac{i}{n},\qquad i=1,\ldots,n.$
+
+Wektor wartości ruchu Browna w tych punktach ma
+wielowymiarowy rozkład normalny:
+\[
+\begin{pmatrix}
+B(1/n)\\
+B(2/n)\\
+\vdots\\
+B(1)
+\end{pmatrix}
+\sim N(0,\Sigma),\qquad
+\Sigma(i,j)=\frac{\min(i,j)}{n}.
+\]
+
+**Ceny akcji modelowane są za pomocą geometrycznego ruchu Browna (GBM):**
+\[
+\boxed{
+S(t)=S(0)\exp\left(\mu^*t+\sigma B(t)\right),
+}
+\]
+gdzie:
+\[
+\mu^*=r-\frac{\sigma^2}{2},\qquad 0 \leq t \leq T = 1
+\]
+Parametry modelu:
+\[
+r=0.05,\qquad
+\sigma^2=0.125,\qquad
+\mu^*=-0.0125,
+\qquad S(0)=100,
+\qquad K=100.
+\]
+
+##  Wycena opcji kupna
+
+Celem projektu jest oszacowanie wartości oczekiwanej zdyskontowanej wypłaty
+\[
+I_{n,C}=\mathbb{E}[A_{n,C}],
+\]
+gdzie:
+\[
+\boxed{
+A_{n,C}=
+\begin{cases}
+e^{-r}(S(1)-K)^+,
+&\text{jeżeli }S(\frac{i}{n})<C
+\text{ dla }i=1,\ldots,n,\\
+0,&\text{w przeciwnym przypadku}.
+\end{cases}
+}
+\]
+
+W zależności od wartości bariery \(C\) rozpatrujemy dwa
+rodzaje opcji:
+
+- **Europejska opcja call** – dla \(C=\infty\), gdy wypłata zależy wyłącznie od ceny akcji w chwili końcowej.
+- **Dyskretna opcja barierowa up-and-out** – dla \(C<\infty\), gdy przekroczenie bariery w którymkolwiek z obserwowanych momentów powoduje wygaśnięcie opcji bez wypłaty.
+
+## Wzór Blacka-Scholesa
+
+Dla europejskiej opcji call $(C=\infty)$ wartość oczekiwaną $I_{1,C}$ można wyznaczyć "ręcznie" za pomocą wzoru Blacka-Scholesa:
+
+$\boxed{I_{1,\infty}=S(0)\Phi(d_1)-Ke^{-r}\Phi(d_2),}$
+
+gdzie:
+
+$d_1=\frac{\ln(S(0)/K)+r+\sigma^2/2}{\sigma},\qquad d_2=d_1-\sigma.$
+
+Wartość ta będzie punktem odniesienia do oceny dokładności estymatorów Monte Carlo.
+
+
+
+## Estymatory
+
+Celem symulacji jest wyznaczenie wartości $I_{n,C} = \mathbb{E}[A_{n,C}]$. 
+Wiadomo, że w przypadku opcji barierowej nie mamy jawnego wzoru. Aby przybliżyć wartość powyższej zmiennej,
+użyjemy czterech różnych estymatorów. Trzy z nich: stratyfikowany, antytetyczny i zmienna kontrolna, są
+metodami redukującymi wariancję.
+
+### a) CMC
+
+### b)
+
+### c)
+
+### d)
 
 
 
