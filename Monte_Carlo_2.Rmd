@@ -1,18 +1,21 @@
 ---
-title: "Monte_Carlo_2"
+title: "Wycena opcji barierowych typu up-and-out call z wykorzystaniem metod redukcji wariancji w symulacjach Monte Carlo"
 author: "Wiktoria Skolimowska"
 date: "`r Sys.Date()`"
 output:
   pdf_document:
     toc: true
-    latex_engine: xelatex
+    toc_depth: 4
+    number_sections: true
+  latex_engine: xelatex
 header-includes:
   - \usepackage{tcolorbox}
   - \usepackage{xcolor}
-  -  \definecolor{darkred}{HTML}{8B0000}
+  - \definecolor{darkred}{HTML}{8B0000}
   - \usepackage{enumitem}
   - \usepackage{caption}
   - \captionsetup[table]{labelformat=empty}
+fontsize: 12pt
 ---
 
 ```{r setup, include=FALSE}
@@ -63,6 +66,11 @@ R <- 100000          # liczba trajektorii(symulacji)
 
 c_wartosci <- c(110, 120, Inf)
 
+# do obliczenia przedziałów ufności:
+
+alpha <- 0.05        # poziom istotności
+z_kryt <- qnorm(1 - alpha / 2)
+
 ```
 
 \newpage
@@ -91,7 +99,7 @@ Dla ustalonych parametrów:
 
 * $r = 0.05$,
 * $\sigma^2 = 0.125$,
-* $\mu^* = r − \frac{\sigma^2}{2} = −0.0125$,
+* $\mu^* = r - \frac{\sigma^2}{2} = -0.0125$,
 * $S(0) = 100$,
 * $K = 100$,
 
@@ -103,7 +111,7 @@ wyestymowana zostanie wartość $I_{n,C}$ używając:
 
 **c) estymatora antytetycznego (dla n = 1),**
  
-\ \    Przyjmujemy $(Z_{2i−1}, Z_{2i})$, gdzie $Z_{2i} = −Z_{2i−1}$ oraz, gdzie $Z_{2i−1}$ dla $i = 1, \dots, R/2$, są i.i.d.
+\ \    Przyjmujemy $(Z_{2i-1}, Z_{2i})$, gdzie $Z_{2i} = -Z_{2i-1}$ oraz, gdzie $Z_{2i-1}$ dla $i = 1, \dots, R/2$, są i.i.d.
 \ ze standardowego rozkładu normalnego $\mathcal{N}(0,1)$.
 
 **d) estymatora kontrolującego wariancję (dla n = 1), ze zmienną kontrolną $X = B(1)$.**
@@ -258,7 +266,7 @@ wyniki <- data.frame(
   Control_Variate_SE = wyniki_d$SE
 )
 
-kable(wyniki)
+#kable(wyniki)
 
 
 
@@ -282,30 +290,15 @@ ceny_long <- bind_rows(
     Metoda = factor(Metoda, levels = c(
       "CMC", "Antytetyczny", "Zmienna kontrolna"
     )),
-    Lower = Oszacowanie - 1.96 * SE,
-    Upper = Oszacowanie + 1.96 * SE
+    Lower = Oszacowanie - z_kryt * SE,
+    Upper = Oszacowanie + z_kryt * SE
   )
-
-
 
 
 # wykresy 
 
 
-ggplot(ceny_long, aes(x = C, y = SE, color = Metoda, group = Metoda)) +
-  geom_point(position = position_dodge(width = 0.3), size = 2.5) +
-  geom_line(position = position_dodge(width = 0.3)) +
-  labs(
-    title = "SE estymatorów Monte Carlo",
-    x = "Bariera C",
-    y = "Błąd standardowy",
-    color = "Estymator"
-  ) +
 
-  theme(
-    plot.title = element_text(face = "bold"),
-    legend.position = "bottom"
-  )
 
 
 
@@ -339,14 +332,17 @@ ggplot(redukcja, aes(x = factor(C), y = `% Zredukowanej Wariancji`,
 
 
 
-
-ggplot(ceny_long, aes(x = C, y = Oszacowanie,
+ggplot(ceny_long, aes(x = factor(C), y = Oszacowanie,
                       color = Metoda, group = Metoda)) +
-  geom_point(position = position_dodge(width = 0.3)) +
+  geom_point(
+    position = position_dodge(width = 0.5),
+    size = 1
+  ) +
   geom_errorbar(
     aes(ymin = Lower, ymax = Upper),
-    position = position_dodge(width = 0.3),
-    width = 0.1
+    position = position_dodge(width = 0.5),
+    width = 0.2,
+    linewidth = 0.8
   ) +
   labs(
     title = "Oszacowania cen opcji wraz z przedziałami ufności",
@@ -358,10 +354,12 @@ ggplot(ceny_long, aes(x = C, y = Oszacowanie,
     plot.title = element_text(face = "bold"),
     legend.position = "bottom"
   )
+
 # 6. Future comparison with the exact Black-Scholes value -------
 # : For n = 1 and C = Inf, compare the MC Oszacowanie with
 #       the exact Black-Scholes call price.
 # : Add comparisons and visualizations for all estimators.
+
 
 ```
 
