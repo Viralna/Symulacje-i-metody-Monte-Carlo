@@ -1,0 +1,368 @@
+---
+title: "Monte_Carlo_2"
+author: "Wiktoria Skolimowska"
+date: "`r Sys.Date()`"
+output:
+  pdf_document:
+    toc: true
+    latex_engine: xelatex
+header-includes:
+  - \usepackage{tcolorbox}
+  - \usepackage{xcolor}
+  -  \definecolor{darkred}{HTML}{8B0000}
+  - \usepackage{enumitem}
+  - \usepackage{caption}
+  - \captionsetup[table]{labelformat=empty}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  dev = "cairo_pdf",
+  echo = FALSE,
+  warning = FALSE,
+  message = FALSE,
+  comment = FALSE
+  
+  #fig.width = 8,
+ # fig.height = 6,
+  #fig.align = "center"
+)
+
+options(digits = 5)
+
+set.seed(117)
+
+library(dplyr)
+library(ggplot2)
+library(data.table)
+library(readxl)
+library(tidyr)
+library(knitr)
+library(kableExtra)
+library(reshape2)
+library(gridExtra)
+library(ggtext)
+library(latex2exp)
+library(DescTools)
+library(ggpubr)
+library(parallel)
+library(scales)
+
+# Zmienne globalne
+
+r <- 0.05
+sigma2 <- 0.125
+sigma <- sqrt(sigma2)
+mi_g <- r - sigma2 / 2  # mi gwiazdka - opisana w raporcie
+
+S0 <- 100
+K <- 100
+
+n <- 1               # potrzebne do podpunktów c) i d)
+R <- 100000          # liczba trajektorii(symulacji)
+
+c_wartosci <- c(110, 120, Inf)
+
+```
+
+\newpage
+
+# Wprowadzenie
+
+Celem projektu jest estymacja zmiennej $I_{n,C}$, czyli wartości oczekiwanej zdyskontowanej wypłaty
+opcji barierowej call (a dla bariery $C = \infty$ opcji europejskiej call) oraz analiza skuteczności metod redukcji wariancji.
+
+**Przeprowadzona zostanie analiza wpływu wyboru estymatora (przy ustalonych parametrach modelu i jednakowym "budżecie obliczeniowym" (tzn. liczbie trajektorii R)) na:**
+
+* dokładność oszacowania,
+* wariancję estymatora,
+* błąd standardowy,
+* efektywność estymatora.
+
+*Wyjaśnienie:*
+
+**Dokładność oszacowania** (dla $n=1, C=\infty$), wartości uzyskane za pomocą poszczególnych estymatorów, porównane zostaną z wartością wyprowadzoną analitycznie przy użyciu wzoru Blacka-Scholesa. Dla pozostałych przypadków porównane zostaną szerokości ich przedziałów ufności.
+
+
+**Efektywność estymatora** będzie oceniana na podstawie stopnia redukcji wariancji w porównaniu z estymatorem a) czyli CMC.
+
+
+Dla ustalonych parametrów:
+
+* $r = 0.05$,
+* $\sigma^2 = 0.125$,
+* $\mu^* = r − \frac{\sigma^2}{2} = −0.0125$,
+* $S(0) = 100$,
+* $K = 100$,
+
+wyestymowana zostanie wartość $I_{n,C}$ używając:
+
+**a) estymatora Crude Monte Carlo (CMC).**
+
+**b) estymatora stratyfikacji.**
+
+**c) estymatora antytetycznego (dla n = 1),**
+ 
+\ \    Przyjmujemy $(Z_{2i−1}, Z_{2i})$, gdzie $Z_{2i} = −Z_{2i−1}$ oraz, gdzie $Z_{2i−1}$ dla $i = 1, \dots, R/2$, są i.i.d.
+\ ze standardowego rozkładu normalnego $\mathcal{N}(0,1)$.
+
+**d) estymatora kontrolującego wariancję (dla n = 1), ze zmienną kontrolną $X = B(1)$.**
+
+
+
+
+Aby ocenić wpływ poziomu bariery C na cenę opcji **wyniki zostaną porównane dla C=110 oraz C=120.**
+TUTAJ EWENTUALNIE MOŻNA ZROBIĆ JAKĄŚ ANALIZĘ JAKIE C NAJLEPIEJ WYBRAĆ. ZOBACZ NOTATKI
+
+
+W raporcie został wykorzystany set.seed(117) w celu zachowania reprodukowalności wyników.
+
+$I_{n,C} = \mathbb{E}[A_{n,C}]$
+
+\newpage
+
+
+
+
+
+
+
+```{r zadanie}
+
+
+set.seed(117)
+
+# Symulacja cen rynkowych dla n=1
+# B(1)=Z, więc dla n=1 a zatem: S(1)=S(0) exp(mi*+sigma Z),Z z N(0,1).
+
+symulacja_GBM <- function(Z, S0, mi_g, sigma) {
+  S0 * exp(mi_g + sigma * Z)
+}
+
+
+# Dyskontowanie payoffu(czas ciągły) w zależności od wartości barier C
+
+payoff <- function(S1, K, r, c_wartosci) {
+
+  sapply(c_wartosci, function(C) {
+    exp(-r) * pmax(S1 - K, 0) * (S1 < C)
+  })
+}
+
+
+# Estymatory i ich standard errors (SE) 
+
+podsumowanie_payoff <- function(payoff) {
+
+  data.frame(
+    Oszacowanie = colMeans(payoff),
+    SE = apply(payoff, 2, sd) / sqrt(nrow(payoff))
+  )
+}
+
+
+
+# Wspólne liczby losowe (CRN) dla różnych poziomów bariery C
+
+
+set.seed(117)
+
+Z <- rnorm(R)
+
+S1 <- symulacja_GBM(Z, S0, mi_g, sigma)
+
+
+# a) Crude Monte Carlo 
+
+payoff_a <- payoff(S1, K, r, c_wartosci)
+
+wyniki_a <- data.frame(
+  C = c_wartosci,
+  podsumowanie_payoff(payoff_a)
+)
+
+#kable(wyniki_a)
+
+
+# b) Estymator stratyfikacji 
+
+
+
+
+# c) Antytetyczny estymator 
+
+#kontrola aby liczba trajektorii była parzysta i dodatnia
+
+stopifnot(R > 1, R %% 2 == 0)
+
+# SE liczone jest na podstawie R/2 niezależnych średnich par
+
+M <- R / 2
+
+Z_anti <- rnorm(M)
+
+S_anty_plus <- symulacja_GBM(Z_anti, S0, mi_g, sigma)
+S_anty_minus <- symulacja_GBM(-Z_anti, S0, mi_g, sigma)
+
+payoff_plus <- payoff(S_anty_plus, K, r, c_wartosci)
+payoff_minus <- payoff(S_anty_minus, K, r, c_wartosci)
+
+# średni payoff par estymatora Antytetycznego
+srednia_par <- (payoff_plus + payoff_minus) / 2
+
+wyniki_c <- data.frame(
+  C = c_wartosci,
+  podsumowanie_payoff(srednia_par)
+)
+
+#kable(wyniki_c)
+
+
+# d) estymator kontrolujący wariancję 
+
+X <- Z  # B(1), E[X] = 0
+
+wyniki_d <- data.frame(
+  C = c_wartosci,
+  Oszacowanie = NA,
+  SE = NA
+)
+
+for (j in seq_along(c_wartosci)) {
+
+  Y <- payoff_a[, j]
+
+  beta_hat <- cov(Y, X) / var(X)
+
+  Y_adjusted <- Y - beta_hat * X
+
+  wyniki_d$Oszacowanie[j] <- mean(Y_adjusted)
+  wyniki_d$SE[j] <- sd(Y_adjusted) / sqrt(R)
+}
+
+#kable(wyniki_d)
+
+
+# Porównanie wszystkich wyników
+
+wyniki <- data.frame(
+  C = c_wartosci,
+
+  Crude = wyniki_a$Oszacowanie,
+  Crude_SE = wyniki_a$SE,
+
+  Antytetyczny = wyniki_c$Oszacowanie,
+  Antytetyczny_SE = wyniki_c$SE,
+
+  Control_Variate = wyniki_d$Oszacowanie,
+  Control_Variate_SE = wyniki_d$SE
+)
+
+kable(wyniki)
+
+
+
+
+
+# Obróbka danych do wykresu
+
+ceny_long <- bind_rows(
+  data.frame(C = wyniki$C, Metoda = "CMC",
+             Oszacowanie = wyniki$Crude, SE = wyniki$Crude_SE),
+
+  data.frame(C = wyniki$C, Metoda = "Antytetyczny",
+             Oszacowanie = wyniki$Antytetyczny, SE = wyniki$Antytetyczny_SE),
+
+  data.frame(C = wyniki$C, Metoda = "Zmienna kontrolna",
+             Oszacowanie = wyniki$Control_Variate,
+             SE = wyniki$Control_Variate_SE)
+) %>%
+  mutate(
+    C = factor(C, levels = c_wartosci),
+    Metoda = factor(Metoda, levels = c(
+      "CMC", "Antytetyczny", "Zmienna kontrolna"
+    )),
+    Lower = Oszacowanie - 1.96 * SE,
+    Upper = Oszacowanie + 1.96 * SE
+  )
+
+
+
+
+# wykresy 
+
+
+ggplot(ceny_long, aes(x = C, y = SE, color = Metoda, group = Metoda)) +
+  geom_point(position = position_dodge(width = 0.3), size = 2.5) +
+  geom_line(position = position_dodge(width = 0.3)) +
+  labs(
+    title = "SE estymatorów Monte Carlo",
+    x = "Bariera C",
+    y = "Błąd standardowy",
+    color = "Estymator"
+  ) +
+
+  theme(
+    plot.title = element_text(face = "bold"),
+    legend.position = "bottom"
+  )
+
+
+
+redukcja <- wyniki %>%
+  transmute(
+    C,
+    Antytetyczny = 100 * (1 - Antytetyczny_SE^2 / Crude_SE^2),
+    `Zmienna kontrolna` = 100 * (1 - Control_Variate_SE^2 / Crude_SE^2)
+  ) %>%
+  pivot_longer(
+    cols = -C,
+    names_to = "Metoda",
+    values_to = "% Zredukowanej Wariancji"
+  )
+
+ggplot(redukcja, aes(x = factor(C), y = `% Zredukowanej Wariancji`,
+                      fill = Metoda)) +
+  geom_col(position = "dodge") +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  labs(
+    title = "Redukcja wariancji związana z crude CMC",
+    x = "Bariera C",
+    y = "% Zredukowanej Wariancji",
+    fill = "Estymator"
+  ) +
+  theme(
+    plot.title = element_text(face = "bold"),
+    legend.position = "bottom"
+  )
+
+
+
+
+
+ggplot(ceny_long, aes(x = C, y = Oszacowanie,
+                      color = Metoda, group = Metoda)) +
+  geom_point(position = position_dodge(width = 0.3)) +
+  geom_errorbar(
+    aes(ymin = Lower, ymax = Upper),
+    position = position_dodge(width = 0.3),
+    width = 0.1
+  ) +
+  labs(
+    title = "Oszacowania cen opcji wraz z przedziałami ufności",
+    x = "Bariera C",
+    y = "Oszacowana wartość opcji",
+    color = "Estymator"
+  ) +
+  theme(
+    plot.title = element_text(face = "bold"),
+    legend.position = "bottom"
+  )
+# 6. Future comparison with the exact Black-Scholes value -------
+# : For n = 1 and C = Inf, compare the MC Oszacowanie with
+#       the exact Black-Scholes call price.
+# : Add comparisons and visualizations for all estimators.
+
+```
+
+
