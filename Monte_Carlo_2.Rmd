@@ -61,8 +61,14 @@ mi_g <- r - sigma2 / 2  # mi gwiazdka - opisana w raporcie
 S0 <- 100
 K <- 100
 
+
+
+
+m <- 10              # liczba warstw
+na_warstwe <- 50     # Liczba symulacji w każdej warstwie
 n <- 1               # potrzebne do podpunktów c) i d)
 R <- 100000          # liczba trajektorii(symulacji)
+M <- R / 2           # liczba par anti
 
 c_wartosci <- c(110, 120, Inf)
 
@@ -329,7 +335,7 @@ gdzie współczynnik $\beta$ dobierany jest w taki sposób, by zminimalizować w
 \left(1-\operatorname{Corr}(A_{1,C},X)^2\right).
 \]
 
-Zatem im silniejsza korelacja między payoffem opcji a zmienną kontrolną, tym większa jest redukcja wariancji estymatora.
+Im silniejsza korelacja między payoffem opcji a zmienną kontrolną, tym większa jest redukcja wariancji estymatora.
 
 
 # Wyniki i wnioski
@@ -337,50 +343,38 @@ Zatem im silniejsza korelacja między payoffem opcji a zmienną kontrolną, tym 
 
 ```{r zadanie}
 
-
 set.seed(117)
 
 # Symulacja cen rynkowych dla n=1
 # B(1)=Z, więc dla n=1 a zatem: S(1)=S(0) exp(mi*+sigma Z),Z z N(0,1).
 
-symulacja_GBM <- function(Z, S0, mi_g, sigma) {
-  S0 * exp(mi_g + sigma * Z)
+symulacja_GBM <- function(Z, S0, mi, sigma) {
+  S0 * exp(mi + sigma * Z)
 }
 
 
 # Dyskontowanie payoffu(czas ciągły) w zależności od wartości barier C
 
 payoff <- function(S1, K, r, c_wartosci) {
-
   sapply(c_wartosci, function(C) {
     exp(-r) * pmax(S1 - K, 0) * (S1 < C)
   })
 }
 
 
-# Estymatory i ich standard errors (SE) 
+# Estymatory i ich standard errors (SE)
 
 podsumowanie_payoff <- function(payoff) {
-
-  data.frame(
-    Oszacowanie = colMeans(payoff),
-    SE = apply(payoff, 2, sd) / sqrt(nrow(payoff))
-  )
+  data.frame(Oszacowanie = colMeans(payoff),
+             SE = apply(payoff, 2, sd) / sqrt(nrow(payoff)))
 }
 
 
-
-# Wspólne liczby losowe (CRN) dla różnych poziomów bariery C
-
-
-set.seed(117)
+# a) Crude Monte Carlo
 
 Z <- rnorm(R)
 
 S1 <- symulacja_GBM(Z, S0, mi_g, sigma)
-
-
-# a) Crude Monte Carlo 
 
 payoff_a <- payoff(S1, K, r, c_wartosci)
 
@@ -389,10 +383,129 @@ wyniki_a <- data.frame(
   podsumowanie_payoff(payoff_a)
 )
 
-#kable(wyniki_a)
-
-
 # b) Estymator stratyfikacji 
+
+
+stopifnot(R >= 2 * m)
+
+
+
+losuj_warstwe <- function(i, N) {
+  U <- runif(N, (i - 1) / m, i / m)
+  D <- sqrt(qchisq(U, df = 1))
+  D * sample(c(-1, 1), N, replace = TRUE)
+}
+
+
+# Alokacja proporcjonalna
+
+alokacja_proporcjonalna <- function(R) {
+  R_i <- rep(R %/% m, m)
+  pozostale <- R %% m
+
+  if (pozostale > 0) {
+    R_i[seq_len(pozostale)] <- R_i[seq_len(pozostale)] + 1
+  }
+
+  R_i
+}
+
+
+# Alokacja optymalna 
+
+alokacja_optymalna <- function(sigma_i, R) {
+  pozostale <- R - 2 * m
+
+  if (sum(sigma_i) == 0) {
+    udzialy <- rep(1 / m, m)
+  } else {
+    udzialy <- sigma_i / sum(sigma_i)
+  }
+
+  dodatkowe <- pozostale * udzialy
+  R_dodatkowe <- floor(dodatkowe)
+
+  reszta <- pozostale - sum(R_dodatkowe)
+
+  if (reszta > 0) {
+    indeksy <- order(dodatkowe - R_dodatkowe,
+                     decreasing = TRUE)[seq_len(reszta)]
+
+    R_dodatkowe[indeksy] <- R_dodatkowe[indeksy] + 1
+  }
+
+  2 + R_dodatkowe
+}
+
+
+# Estymator stratyfikowany dla wszystkich wartości C
+
+estymator_strat <- function(typ_alokacji) {
+
+  # Próba potrzebna tylko dla alokacji optymalnej
+
+  if (typ_alokacji == "optymalna") {
+
+    sigma_i <- matrix(0, nrow = m, ncol = length(c_wartosci))
+
+    for (i in seq_len(m)) {
+      Z_pilot <- losuj_warstwe(i, na_warstwe)
+
+      Y_pilot <- payoff(
+        symulacja_GBM(Z_pilot, S0, mi_g, sigma),
+        K, r, c_wartosci
+      )
+
+      sigma_i[i, ] <- apply(Y_pilot, 2, sd)
+    }
+  }
+
+  wyniki <- data.frame(
+    C = c_wartosci,
+    Oszacowanie = NA_real_,
+    SE = NA_real_
+  )
+
+  for (j in seq_along(c_wartosci)) {
+
+    R_i <- if (typ_alokacji == "optymalna") {
+      alokacja_optymalna(sigma_i[, j], R)
+    } else {
+      alokacja_proporcjonalna(R)
+    }
+
+    srednie_i <- wariancje_i <- numeric(m)
+
+    for (i in seq_len(m)) {
+
+      Z_i <- losuj_warstwe(i, R_i[i])
+
+      Y_i <- payoff(
+        symulacja_GBM(Z_i, S0, mi_g, sigma),
+        K, r, c_wartosci[j]
+      )[, 1]
+
+      srednie_i[i] <- mean(Y_i)
+      wariancje_i[i] <- var(Y_i)
+    }
+
+    p_i <- 1 / m
+
+    wyniki$Oszacowanie[j] <- sum(p_i * srednie_i)
+
+    wyniki$SE[j] <- sqrt(
+      sum(p_i^2 * wariancje_i / R_i)
+    )
+  }
+
+  wyniki
+}
+
+
+wyniki_b_prop <- estymator_strat("proporcjonalna")
+wyniki_b_opt  <- estymator_strat("optymalna")
+
+
 
 
 
@@ -405,17 +518,20 @@ stopifnot(R > 1, R %% 2 == 0)
 
 # SE liczone jest na podstawie R/2 niezależnych średnich par
 
-M <- R / 2
+
 
 Z_anti <- rnorm(M)
 
-S_anty_plus <- symulacja_GBM(Z_anti, S0, mi_g, sigma)
-S_anty_minus <- symulacja_GBM(-Z_anti, S0, mi_g, sigma)
+payoff_plus <- payoff(
+  symulacja_GBM(Z_anti, S0, mi_g, sigma),
+  K, r, c_wartosci
+)
 
-payoff_plus <- payoff(S_anty_plus, K, r, c_wartosci)
-payoff_minus <- payoff(S_anty_minus, K, r, c_wartosci)
+payoff_minus <- payoff(
+  symulacja_GBM(-Z_anti, S0, mi_g, sigma),
+  K, r, c_wartosci
+)
 
-# średni payoff par estymatora Antytetycznego
 srednia_par <- (payoff_plus + payoff_minus) / 2
 
 wyniki_c <- data.frame(
@@ -423,7 +539,6 @@ wyniki_c <- data.frame(
   podsumowanie_payoff(srednia_par)
 )
 
-#kable(wyniki_c)
 
 
 # d) estymator kontrolujący wariancję 
@@ -448,16 +563,23 @@ for (j in seq_along(c_wartosci)) {
   wyniki_d$SE[j] <- sd(Y_adjusted) / sqrt(R)
 }
 
-#kable(wyniki_d)
+
 
 
 # Porównanie wszystkich wyników
+
 
 wyniki <- data.frame(
   C = c_wartosci,
 
   Crude = wyniki_a$Oszacowanie,
   Crude_SE = wyniki_a$SE,
+
+  Strat_Prop = wyniki_b_prop$Oszacowanie,
+  Strat_Prop_SE = wyniki_b_prop$SE,
+
+  Strat_Opt = wyniki_b_opt$Oszacowanie,
+  Strat_Opt_SE = wyniki_b_opt$SE,
 
   Antytetyczny = wyniki_c$Oszacowanie,
   Antytetyczny_SE = wyniki_c$SE,
@@ -466,7 +588,7 @@ wyniki <- data.frame(
   Control_Variate_SE = wyniki_d$SE
 )
 
-#kable(wyniki)
+
 
 
 
@@ -475,27 +597,43 @@ wyniki <- data.frame(
 # Obróbka danych do wykresu
 
 ceny_long <- bind_rows(
-  data.frame(C = wyniki$C, Metoda = "CMC",
-             Oszacowanie = wyniki$Crude, SE = wyniki$Crude_SE),
+  lapply(
+    c("CMC", "Stratyfikacja - proporcjonalna",
+      "Stratyfikacja - optymalna", "Antytetyczny",
+      "Zmienna kontrolna"),
+    function(m) {
+      i <- match(m, c(
+        "CMC", "Stratyfikacja - proporcjonalna",
+        "Stratyfikacja - optymalna", "Antytetyczny",
+        "Zmienna kontrolna"
+      ))
 
-  data.frame(C = wyniki$C, Metoda = "Antytetyczny",
-             Oszacowanie = wyniki$Antytetyczny, SE = wyniki$Antytetyczny_SE),
-
-  data.frame(C = wyniki$C, Metoda = "Zmienna kontrolna",
-             Oszacowanie = wyniki$Control_Variate,
-             SE = wyniki$Control_Variate_SE)
+      data.frame(
+        C = wyniki$C,
+        Metoda = m,
+        Oszacowanie = wyniki[[c(
+          "Crude", "Strat_Prop", "Strat_Opt",
+          "Antytetyczny", "Control_Variate"
+        )[i]]],
+        SE = wyniki[[c(
+          "Crude_SE", "Strat_Prop_SE", "Strat_Opt_SE",
+          "Antytetyczny_SE", "Control_Variate_SE"
+        )[i]]]
+      )
+    }
+  )
 ) %>%
   mutate(
     C = factor(C, levels = c_wartosci),
     Metoda = factor(Metoda, levels = c(
-      "CMC", "Antytetyczny", "Zmienna kontrolna"
+      "CMC", "Stratyfikacja - proporcjonalna",
+      "Stratyfikacja - optymalna", "Antytetyczny",
+      "Zmienna kontrolna"
     )),
     Lower = Oszacowanie - z_kryt * SE,
     Upper = Oszacowanie + z_kryt * SE
   )
 
-
-# wykresy 
 
 
 
@@ -513,6 +651,8 @@ redukcja <- wyniki %>%
     names_to = "Metoda",
     values_to = "% Zredukowanej Wariancji"
   )
+
+# wykresy 
 
 ggplot(redukcja, aes(x = factor(C), y = `% Zredukowanej Wariancji`,
                       fill = Metoda)) +
@@ -555,10 +695,52 @@ ggplot(ceny_long, aes(x = factor(C), y = Oszacowanie,
     legend.position = "bottom"
   )
 
-# 6. Future comparison with the exact Black-Scholes value -------
-# : For n = 1 and C = Inf, compare the MC Oszacowanie with
-#       the exact Black-Scholes call price.
-# : Add comparisons and visualizations for all estimators.
+
+redukcja <- wyniki %>%
+  transmute(
+    C,
+
+    `Stratyfikacja - proporcjonalna` =
+      100 * (1 - Strat_Prop_SE^2 / Crude_SE^2),
+
+    `Stratyfikacja - optymalna` =
+      100 * (1 - Strat_Opt_SE^2 / Crude_SE^2),
+
+    Antytetyczny =
+      100 * (1 - Antytetyczny_SE^2 / Crude_SE^2),
+
+    `Zmienna kontrolna` =
+      100 * (1 - Control_Variate_SE^2 / Crude_SE^2)
+  ) %>%
+  pivot_longer(
+    cols = -C,
+    names_to = "Metoda",
+    values_to = "% Zredukowanej Wariancji"
+  )
+
+ggplot(redukcja,
+       aes(x = factor(C),
+           y = `% Zredukowanej Wariancji`,
+           fill = Metoda)) +
+  geom_col(position = "dodge") +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  labs(
+    title = "Redukcja wariancji względem klasycznego estymatora Monte Carlo",
+    x = "Bariera C",
+    y = "Redukcja wariancji (%)"
+  ) +
+  scale_fill_discrete(name = "Metoda") +
+  guides(
+    fill = guide_legend(nrow = 2, byrow = TRUE)
+  ) +
+  theme(
+    plot.title = element_text(face = "bold"),
+    legend.position = "bottom",
+    legend.box = "vertical",
+    legend.title.position = "top",
+    legend.title = element_text(face = "bold")
+  )
+
 
 
 ```
