@@ -24,11 +24,11 @@ knitr::opts_chunk$set(
   echo = FALSE,
   warning = FALSE,
   message = FALSE,
-  comment = FALSE
+  comment = FALSE,
   
-  #fig.width = 8,
- # fig.height = 6,
-  #fig.align = "center"
+ fig.width = 6,
+ fig.height = 5,
+ fig.align = "center"
 )
 
 options(digits = 5)
@@ -80,7 +80,7 @@ z_kryt <- qnorm(1 - alpha / 2)
 Celem projektu jest estymacja zmiennej $I_{n,C}$, czyli wartości oczekiwanej zdyskontowanej wypłaty
 opcji barierowej call (a dla bariery $C = \infty$ opcji europejskiej call) oraz analiza skuteczności metod redukcji wariancji.
 
-**Przeprowadzona zostanie analiza wpływu wyboru estymatora (przy ustalonych parametrach modelu i jednakowym "budżecie obliczeniowym" (tzn. liczbie trajektorii R)) na:**
+**Przeprowadzona zostanie analiza wpływu wyboru estymatora** (przy ustalonych parametrach modelu i jednakowym "budżecie obliczeniowym" (tzn. liczbie trajektorii R)) na:
 
 * dokładność oszacowania,
 * wariancję estymatora,
@@ -114,14 +114,16 @@ wyestymowana zostanie wartość $I_{n,C}$ używając:
 \ \    Przyjmujemy $(Z_{2i-1}, Z_{2i})$, gdzie $Z_{2i} = -Z_{2i-1}$ oraz, gdzie $Z_{2i-1}$ dla $i = 1, \dots, R/2$, są i.i.d.
 \ ze standardowego rozkładu normalnego $\mathcal{N}(0,1)$.
 
-**d) estymatora kontrolującego wariancję (dla n = 1), ze zmienną kontrolną $X = B(1)$.**
+**d) estymatora kontrolującego wariancję (n = 1), ze zmienną kontrolną $X = B(1)$.**
 
 
 
 
 Aby ocenić wpływ poziomu bariery C na cenę opcji **wyniki zostaną porównane dla C=110 oraz C=120.**
 TUTAJ EWENTUALNIE MOŻNA ZROBIĆ JAKĄŚ ANALIZĘ JAKIE C NAJLEPIEJ WYBRAĆ. ZOBACZ NOTATKI
-
+JAK ZOSTANIE CZASU TO ANALIZA A JAK NIE TO: 
+* C=110 - bariera stosunkowo bliska cenie S(0)=100, więc warunek nieosiągnięcia/dotknięcia bariery może istotnie wpływać na wypłatę.
+* C=120 - trochę wyższa bariera, pozwalająca zbadać, jak zmienia się wartość opcji przy łagodniejszym ograniczeniu.
 
 W raporcie został wykorzystany set.seed(117) w celu zachowania reprodukowalności wyników.
 
@@ -135,7 +137,7 @@ W raporcie został wykorzystany set.seed(117) w celu zachowania reprodukowalnoś
 ## Ruch Browna i geometryczny ruch Browna
 
 W projekcie wykorzystywany jest standardowy ruch Browna
-$B=(B(t))_{t\in[0,1]}$, dla którego:
+$B=(B(t))_{t\in[0,1]}$, który ma ciągłe trajektorie i niezależne przyrosty oraz dla którego:
 \[
 B(0)=0,\qquad
 \mathbb{E}[B(t)]=0.
@@ -169,14 +171,7 @@ gdzie:
 \[
 \mu^*=r-\frac{\sigma^2}{2},\qquad 0 \leq t \leq T = 1
 \]
-Parametry modelu:
-\[
-r=0.05,\qquad
-\sigma^2=0.125,\qquad
-\mu^*=-0.0125,
-\qquad S(0)=100,
-\qquad K=100.
-\]
+z powyżej wymienionymi parametrami modelu.
 
 ##  Wycena opcji kupna
 
@@ -200,38 +195,144 @@ e^{-r}(S(1)-K)^+,
 W zależności od wartości bariery \(C\) rozpatrujemy dwa
 rodzaje opcji:
 
-- **Europejska opcja call** – dla \(C=\infty\), gdy wypłata zależy wyłącznie od ceny akcji w chwili końcowej.
-- **Dyskretna opcja barierowa up-and-out** – dla \(C<\infty\), gdy przekroczenie bariery w którymkolwiek z obserwowanych momentów powoduje wygaśnięcie opcji bez wypłaty.
+- **Europejska opcja call** – dla \(C=\infty\), wtedy wypłata zależy wyłącznie od ceny akcji w chwili końcowej.
+- **Dyskretna opcja barierowa up-and-out** – dla \(C<\infty\), wtedy przekroczenie bariery w którymkolwiek z obserwowanych momentów powoduje wygaśnięcie opcji i brak wypłaty.
 
 ## Wzór Blacka-Scholesa
 
-Dla europejskiej opcji call $(C=\infty)$ wartość oczekiwaną $I_{1,C}$ można wyznaczyć "ręcznie" za pomocą wzoru Blacka-Scholesa:
+Dla europejskiej opcji call $(C=\infty)$ i n=1 wartość oczekiwaną $I_{1,C}$ można wyznaczyć "ręcznie" za pomocą wzoru Blacka-Scholesa:
 
-$\boxed{I_{1,\infty}=S(0)\Phi(d_1)-Ke^{-r}\Phi(d_2),}$
+\[
+\boxed{I_{1,\infty} = \mathbb{E}[A_{1,\infty}] = \mathbb{E}[e^{-r}(S(1) - K)^{+}] = S(0)\Phi(d_1)-Ke^{-r}\Phi(d_2),}
+\]
 
 gdzie:
+\[
+d_1=\frac{\ln(S(0)/K)+r+\sigma^2/2}{\sigma},\qquad d_2=d_1-\sigma.
+\]
 
-$d_1=\frac{\ln(S(0)/K)+r+\sigma^2/2}{\sigma},\qquad d_2=d_1-\sigma.$
-
-Wartość ta będzie punktem odniesienia do oceny dokładności estymatorów Monte Carlo.
+Wartość ta będzie punktem odniesienia do oceny dokładności estymatorów/metod Monte Carlo.
 
 
 
 ## Estymatory
 
-Celem symulacji jest wyznaczenie wartości $I_{n,C} = \mathbb{E}[A_{n,C}]$. 
-Wiadomo, że w przypadku opcji barierowej nie mamy jawnego wzoru. Aby przybliżyć wartość powyższej zmiennej,
-użyjemy czterech różnych estymatorów. Trzy z nich: stratyfikowany, antytetyczny i zmienna kontrolna, są
-metodami redukującymi wariancję.
+Celem symulacji jest wyznaczenie wartości $I_{n,C} = \mathbb{E}[A_{n,C}]$.
+
+W przypadku rozważanej opcji barierowej nie ma jawnego wzoru pozwalającego bezpośrednio obliczyć tę wartość, dlatego do jej oszacowania wykorzystane zostaną metody Monte Carlo.
+
+Zastosowane zostaną cztery estymatory (opisane poniżej), z czego trzy ostatnie metody są technikami redukcji wariancji, których celem jest uzyskanie dokładniejszych oszacowań przy tym samym budżecie symulacyjnym.
 
 ### a) CMC
 
-### b)
+Metoda ta polega na generowaniu niezależnych trajektorii ceny akcji S(t) i uśrednieniu zdyskontowanych wypłat otrzymanych z opcji call.
+\[
+\hat I^{CMC}_{n,C}=\frac{1}{R}\sum\limits_{i=1}^{R} A_{n,C}^{(i)},
+\]
 
-### c)
+gdzie $A_{n,C}^{(i)}$ jest zdyskontowaną wypłatą/payoffem w i-tej symulacji.
 
-### d)
+### b) Estymator stratyfikowany
 
+Metoda ta polega na podziale przestrzeni na *m* rozłącznych podzbiorów (strat) o znanych prawdopodobieństwach $p_i$ i niezależnym wylosowaniu $R_i$ obserwacji z każdej z nich.
+Stratyfikacja przeprowadzana jest w przestrzeni wielowymiarowego rozkładu normalnego.
+
+
+\[
+\widehat{I}^{str}_{n,C}
+=
+\sum_{i=1}^{m} p_i \widehat{I}^{i}_{n,C},
+\qquad
+\widehat{I}^{i}_{n,C}
+=
+\frac{1}{R_i}
+\sum_{j=1}^{R_i} A_{n,C}^{(j,i)},
+\]
+gdzie $\widehat{I}^{i}_{n,C}$ jest średnią próbkową w i-tej warstwie (dla niezależnych realizacji wypłaty $A^{(j,i)}_{n,C}$ z tej warstwy) o wariancji $\sigma_i^2 = \operatorname{Var}\!\left(A^{(1,i)}_{n,C}\right)$.
+ 
+Dzięki niezależności próbek między warstwami całkowita wariancja wynosi:$$\operatorname{Var}\!\left(\hat{I}^{\text{str}}_{n,C}\right) = \sum_{i=1}^{m} \frac{p_i^2 \sigma_i^2}{R_i}, \quad \text{gdzie } \sigma_{\text{str}}^2(x) = \sum_{i=1}^{m} \frac{p_i^2 \sigma_i^2}{x_i}.$$
+
+Przy ustalonym budżecie symulacyjnym R, należy określić, w jaki sposób rozdzielić liczbę symulacji $R_i$ pomiędzy poszczególne warstwy/straty, aby zminimalizować wariancję. Zakładając, że prawdopodobieństwa $p_i$ oraz wariancje $\sigma_i^2$ wypłat w poszczególnych warstwach są znane, rozważone zostaną dwie strategie alokacji:
+
+1. **Alokacja proporcjonalna** – liczba symulacji jest taka sama we wszystkich stratach i wynosi $R_i = \frac{R}{m}$.
+2. **Alokacja optymalna** – liczba symulacji w każdej stracie($R_i$) jest proporcjonalna do odchylenia standardowego wypłat w tej warstwie($\sigma_i$).
+
+### c) Estymator antytetyczny (dla $n=1$)
+
+Metoda ta polega na wykorzystaniu ujemnej korelacji pomiędzy odpowiednio skonstruowanymi parami zmiennych losowych.
+
+Dla każdej niezależnej realizacji $(Z_i\sim N(0,1)$ tworzona jest para antytetyczna $(Z_i,-Z_i)$ (czyli wykorzystywane jest $R/2$ niezależnych par antytetycznych) i wtedy estymator przyjmuje postać:
+\[
+\widehat{I}^{anti}_{1,C}
+=
+\frac{1}{R}
+\sum_{i=1}^{R/2}
+\left(A_{1,C}(Z_i)+A_{1,C}(-Z_i)\right)
+=
+\frac{1}{R/2}
+\sum_{i=1}^{R/2}
+\frac{A_{1,C}(Z_i)+A_{1,C}(-Z_i)}{2},
+\]
+oraz
+
+\[
+\operatorname{Var}(\widehat{I}^{anti}_{1,C})
+=
+\frac{\operatorname{Var}(A_{1,C}(Z))}{R}
+\left(1+\operatorname{Corr}(A_{1,C}(Z),A_{1,C}(-Z))\right).
+\]
+
+### d) Estymator ze zmienną kontrolną (dla $n=1$)
+
+Metoda ta polega na wykorzystaniu dodatkowej zmiennej losowej o znanej wartości oczekiwanej, która jest skorelowana ze zmienną i której wartość oczekiwana jest celem szacowania. Odpowiedni jej dobór pozwala zmniejszyć wariancję estymatora.
+
+Użyta zostanie zmienna:
+\[
+X=B(1),\qquad (\mathbb{E}[X]=0,\quad \operatorname{Var}(X)=1.)
+\]
+
+\[
+\widehat{I}^{CV}_{1,C}
+=
+\frac{1}{R}
+\sum_{i=1}^{R}
+\left(
+A_{1,C}^{(i)}-\beta(X_i-\mathbb{E}[X])
+\right)
+=
+\frac{1}{R}
+\sum_{i=1}^{R}
+\left(
+A_{1,C}^{(i)}-\beta X_i
+\right),
+\]
+gdzie współczynnik $\beta$ dobierany jest w taki sposób, by zminimalizować wariancję estymatora.
+
+\[
+\beta
+=
+\frac{\operatorname{Cov}(A_{1,C},X)}
+{\operatorname{Var}(X)}.
+\]
+
+\[
+\operatorname{Var}(\widehat{I}^{CV}_{1,C})
+=
+\frac{1}{R}
+\left(
+\operatorname{Var}(A_{1,C})
+-
+\frac{\operatorname{Cov}(A_{1,C},X)^2}
+{\operatorname{Var}(X)}
+\right)=
+\frac{\operatorname{Var}(A_{1,C})}{R}
+\left(1-\operatorname{Corr}(A_{1,C},X)^2\right).
+\]
+
+Zatem im silniejsza korelacja między payoffem opcji a zmienną kontrolną, tym większa jest redukcja wariancji estymatora.
+
+
+# Wyniki i wnioski
 
 
 ```{r zadanie}
