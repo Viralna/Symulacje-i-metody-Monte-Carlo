@@ -416,8 +416,10 @@ na_warstwe <- 50     # liczba symulacji pilotażowych w każdej warstwie
 stopifnot(R >= 2 * m)
 
 # Losowanie wektorów Z z i-tej warstwy
-losuj_warstwe <- function(i, N) {
+
+losuj_warstwe <- function(i, N, n) {
   # Losowanie promienia z odpowiedniego przedziału rozkładu chi-kwadrat
+  
   U <- runif(N, (i - 1) / m, i / m)
   D <- sqrt(qchisq(U, df = n))
 
@@ -475,16 +477,18 @@ alokacja_optymalna <- function(sigma_i, R) {
 
 
 # Estymator stratyfikowany
-estymator_strat <- function(typ_alokacji) {
+
+estymator_strat <- function(typ_alokacji, n, A) {
 
   # Próba pilotażowa potrzebna do alokacji optymalnej
+  
   if (typ_alokacji == "optymalna") {
 
     sigma_i <- matrix(0, m, length(c_wartosci))
 
     for (i in seq_len(m)) {
 
-      Z <- losuj_warstwe(i, na_warstwe)
+      Z <- losuj_warstwe(i, na_warstwe, n)
 
       Y <- payoff(
         symulacja_GBM(Z, S0, mi_g, sigma, A),
@@ -516,7 +520,7 @@ estymator_strat <- function(typ_alokacji) {
     for (i in seq_len(m)) {
 
       # Losowanie z i-tej warstwy
-      Z <- losuj_warstwe(i, R_i[i])
+      Z <- losuj_warstwe(i, R_i[i], n)
 
       Y <- payoff(
         symulacja_GBM(Z, S0, mi_g, sigma, A),
@@ -543,11 +547,13 @@ estymator_strat <- function(typ_alokacji) {
 
 
 # Wyniki dla obu sposobów alokacji
-wyniki_b_prop <- estymator_strat("proporcjonalna")
-wyniki_b_opt <- estymator_strat("optymalna")
+
+wyniki_b_prop <- estymator_strat("proporcjonalna", n = n, A = A)
+wyniki_b_opt <- estymator_strat("optymalna", n = n, A = A)
 
 
 # Redukcja wariancji względem CMC
+
 wyniki_b_prop$Redukcja_wariancji <-
   (1 - wyniki_b_prop$SE^2 / wyniki_a$SE^2) * 100
 
@@ -556,25 +562,26 @@ wyniki_b_opt$Redukcja_wariancji <-
 
 
 
-# c) Antytetyczny estymator 
+# c) i d) 
 
 # w punkcie c i d n=1, więc macierz A jest 1x1 (ale można to w jakiś sposób rozszerzyć)
 
-n = 1
-A <- matrix(n)
+n1 = 1
+A1 <- matrix(n1)
 
-Z_n1 <- matrix(rnorm(R), nrow = 1)
+Z_n1 <- matrix(rnorm(R), nrow = n1)
 
-S_n1 <- symulacja_GBM(Z_n1, S0, mi_g, sigma, A)
+S_n1 <- symulacja_GBM(Z_n1, S0, mi_g, sigma, A1)
 
 payoff_a_n1 <- payoff(S_n1, K, r, c_wartosci)
 
 wyniki_a_n1 <- podsumowanie_payoff(payoff_a_n1)
 
-wyniki_b_prop_n1 <- estymator_strat("proporcjonalna")
+wyniki_b_prop_n1 <- estymator_strat("proporcjonalna", n = n1, A = A1)
 
-wyniki_b_opt_n1  <- estymator_strat("optymalna")
+wyniki_b_opt_n1  <- estymator_strat("optymalna", n = n1, A = A1)
 
+# c) Antytetyczny estymator 
 
 #kontrola aby liczba trajektorii była parzysta i dodatnia (bo będziemy robić pary)
 
@@ -584,15 +591,15 @@ stopifnot(R > 1, R %% 2 == 0)
 
 M <- R / 2           # liczba par anti
 
-Z_anti <- matrix(rnorm(M), nrow = n)
+Z_anti <- matrix(rnorm(M), nrow = n1)
 
 payoff_plus <- payoff(
-  symulacja_GBM(Z_anti, S0, mi_g, sigma, A),
+  symulacja_GBM(Z_anti, S0, mi_g, sigma, A1),
   K, r, c_wartosci
 )
 
 payoff_minus <- payoff(
-  symulacja_GBM(-Z_anti, S0, mi_g, sigma, A),
+  symulacja_GBM(-Z_anti, S0, mi_g, sigma, A1),
   K, r, c_wartosci
 )
 
@@ -668,9 +675,11 @@ wyniki_n1 <- data.frame(
 
   Strat_Prop = wyniki_b_prop_n1$Oszacowanie,
   Strat_Prop_SE = wyniki_b_prop_n1$SE,
+  Strat_Prop_RV = wyniki_b_prop_n1$Redukcja_wariancji,
 
   Strat_Opt = wyniki_b_opt_n1$Oszacowanie,
   Strat_Opt_SE = wyniki_b_opt_n1$SE,
+  Strat_Opt_RV = wyniki_b_opt_n1$Redukcja_wariancji,
 
   Antytetyczny = wyniki_c$Oszacowanie,
   Antytetyczny_SE = wyniki_c$SE,
@@ -711,12 +720,12 @@ wyniki_n1 <- data.frame(
 
 ceny_long <- bind_rows(
   lapply(
-    c("CMC", "Stratyfikacja - proporcjonalna",
-      "Stratyfikacja - optymalna"),
+    c("CMC", "Stratyfikacja proporcjonalna",
+      "Stratyfikacja optymalna"),
     function(m) {
       i <- match(m, c(
-        "CMC", "Stratyfikacja - proporcjonalna",
-        "Stratyfikacja - optymalna"
+        "CMC", "Stratyfikacja proporcjonalna",
+        "Stratyfikacja optymalna"
       ))
 
       data.frame(
@@ -735,18 +744,56 @@ ceny_long <- bind_rows(
   mutate(
     C = factor(C, levels = c_wartosci),
     Metoda = factor(Metoda, levels = c(
-      "CMC", "Stratyfikacja - proporcjonalna",
-      "Stratyfikacja - optymalna"
+      "CMC", "Stratyfikacja proporcjonalna",
+      "Stratyfikacja optymalna"
     )),
     Lower = Oszacowanie - z_kryt * SE,
     Upper = Oszacowanie + z_kryt * SE
   )
 
+
+
+
+
+redukcja_wyniki <- wyniki %>%
+  select(C, Strat_Prop_RV, Strat_Opt_RV) %>%
+  pivot_longer(cols = -C,
+               names_to = "Metoda",
+               values_to = "Redukcja") %>%
+  mutate(Metoda = recode(Metoda,
+                         "Strat_Prop_RV" = "Stratyfikacja proporcjonalna",
+                         "Strat_Opt_RV"  = "Stratyfikacja optymalna"))
+
+
+redukcja_wyniki_n1 <- wyniki_n1 %>%
+  select(C,
+         Strat_Prop_RV,
+         Strat_Opt_RV,
+         Antytetyczny_RV,
+         Control_Variate_RV) %>%
+  pivot_longer(cols = -C,
+               names_to = "Metoda",
+               values_to = "Redukcja") %>%
+  mutate(
+    Metoda = recode(
+      Metoda,
+      "Strat_Prop_RV" = "Stratyfikacja proporcjonalna",
+      "Strat_Opt_RV"  = "Stratyfikacja optymalna",
+      "Antytetyczny_RV" = "Antytetyczny",
+      "Control_Variate_RV" = "Zmienna kontrolna"
+      
+    )
+  )
+
+
+
+
+
 # wykresy 
 
 
 
-
+#ten wykres jakoś trzeba rozdzielić może na dyskretne n?
 
 ggplot(ceny_long, aes(x = factor(C), y = Oszacowanie,
                       color = Metoda, group = Metoda)) +
@@ -773,24 +820,18 @@ ggplot(ceny_long, aes(x = factor(C), y = Oszacowanie,
 
 
 
-redukcja_wyniki <- wyniki %>%
-  select(C, Strat_Prop_RV, Strat_Opt_RV) %>%
-  pivot_longer(cols = -C,
-               names_to = "Metoda",
-               values_to = "Redukcja") %>%
-  mutate(Metoda = recode(Metoda,
-                         "Strat_Prop_RV" = "Stratyfikacja - proporcjonalna",
-                         "Strat_Opt_RV"  = "Stratyfikacja - optymalna"))
-# to zrób jako funkcję 
 
-ggplot(redukcja_wyniki,
+
+ 
+wykres_redukcji <- function(dane, n) {
+ggplot(dane,
        aes(x = factor(C),
            y = Redukcja,
            fill = Metoda)) +
   geom_col(position = "dodge") +
   geom_hline(yintercept = 0, linetype = "dashed") +
   labs(
-    title = "Redukcja wariancji względem CMC",
+    title = paste0("Redukcja wariancji względem CMC (n = ", n, ")"),
     x = "Bariera C",
     y = "Redukcja wariancji (%)"
   ) +
@@ -805,8 +846,11 @@ ggplot(redukcja_wyniki,
     legend.title.position = "top",
     legend.title = element_text(face = "bold")
   )
+}
 
+wykres_redukcji(redukcja_wyniki,n)
 
+wykres_redukcji(redukcja_wyniki_n1,n1)
 
 ```
 
