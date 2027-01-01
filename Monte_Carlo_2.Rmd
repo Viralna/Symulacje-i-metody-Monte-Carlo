@@ -57,16 +57,10 @@ sigma <- sqrt(sigma2)
 mi_g <- r - sigma2 / 2  # mi gwiazdka - opisana w raporcie
 S0 <- 100
 K <- 100
-n <- 1000
-#n <- 4               
-R <- 100000             # liczba trajektorii(symulacji)
+n <- 100
+R <- 50000             # liczba trajektorii(symulacji)
 
-# wartości teoretyczne GBM
-
-d1 <- (log(S0 / K) + (r + 0.0625)) / sigma    
-BS <- S0 * pnorm(d1) - K * exp(-r) * pnorm(d1 - sigma)
-
-c_wartosci <- c(110, 125, Inf)
+c_wartosci <- c(120, 140, Inf)
 
 # Macierz kowariancji
 
@@ -84,6 +78,17 @@ A <- t(chol(Sigma))
 alpha <- 0.05        # poziom istotności
 z_kryt <- qnorm(1 - alpha / 2)
 
+
+# Black-Scholes dla n = 1 i C = Inf
+
+cena_bs <- function(S0, K, r, sigma) {
+  d1 <- (log(S0 / K) + r + sigma^2 / 2) / sigma
+  d2 <- d1 - sigma
+  S0 * pnorm(d1) - K * exp(-r) * pnorm(d2)
+}
+
+bs <- cena_bs(S0, K, r, sigma)
+
 ```
 
 \newpage
@@ -93,11 +98,10 @@ z_kryt <- qnorm(1 - alpha / 2)
 Celem projektu jest estymacja zmiennej $I_{n,C}$, czyli wartości oczekiwanej zdyskontowanej wypłaty
 opcji barierowej call (a dla bariery $C = \infty$ opcji europejskiej call) oraz analiza skuteczności metod redukcji wariancji.
 
-**Przeprowadzona zostanie analiza wpływu wyboru estymatora** (przy ustalonych parametrach modelu i jednakowym "budżecie obliczeniowym" (tzn. liczbie trajektorii R)) na:
+**Przeprowadzona zostanie analiza wpływu wyboru estymatora** (przy ustalonych parametrach modelu i jednakowym koszcie obliczeniowym (tzn. liczbie trajektorii R)) na:
 
 * dokładność oszacowania,
-* wariancję estymatora,
-* błąd standardowy,
+* wariancję estymatora (redukcję wariancji względem CMC),
 * efektywność estymatora.
 
 *Wyjaśnienie:*
@@ -105,7 +109,7 @@ opcji barierowej call (a dla bariery $C = \infty$ opcji europejskiej call) oraz 
 **Dokładność oszacowania** (dla $n=1, C=\infty$), wartości uzyskane za pomocą poszczególnych estymatorów, porównane zostaną z wartością wyprowadzoną analitycznie przy użyciu wzoru Blacka-Scholesa. Dla pozostałych przypadków porównane zostaną szerokości ich przedziałów ufności.
 
 
-**Efektywność estymatora** będzie oceniana na podstawie stopnia redukcji wariancji w porównaniu z estymatorem a) czyli CMC.
+**Efektywność estymatora** będzie oceniana na podstawie stopnia redukcji wariancji w porównaniu z estymatorem a) czyli CMC. (czyli tak naprawdę jest ściśle połączona z analizą wariancji).
 
 
 Dla ustalonych parametrów:
@@ -131,9 +135,8 @@ wyestymowana zostanie wartość $I_{n,C}$ używając:
 
 
 
-
-Aby ocenić wpływ poziomu bariery C na cenę opcji **wyniki zostaną porównane dla C=110 oraz C=125.**
-Taki wybór wartości barier zostanie uzasadniony w \hyperlink{Wybór barier C}{\textbf{"hyperlink akapit"}}.
+Aby ocenić wpływ poziomu bariery C na cenę opcji **wyniki zostaną porównane dla C=120 oraz C=140.**
+Taki wybór wartości barier zostanie uzasadniony w \hyperlink{Wybór barier C}{\textbf{"hyperlink akapitu"}}.
 
 W raporcie został wykorzystany set.seed(117) w celu zachowania reprodukowalności wyników.
 
@@ -373,7 +376,7 @@ payoff <- function(S, K, r, c_wartosci) {
 
   vapply(c_wartosci, function(C) {
     exp(-r) * pmax(S[n, ] - K, 0) *
-      as.numeric(colSums(S < C) == n)
+      (colSums(S < C) == n)
   }, numeric(R))
 }
 
@@ -396,6 +399,7 @@ podsumowanie_payoff <- function(payoff, SE_CMC = NULL) {
 
   wyniki
 }
+
 
 
 # a) Crude Monte Carlo
@@ -421,22 +425,22 @@ na_warstwe <- 50                     # liczba symulacji w każdej warstwie (potr
 stopifnot(R >= 2 * m)
 
 
-# Losowanie wektorów Z z i-tej warstwy
+# losowanie wektorów Z z i-tej warstwy
 
 losuj_warstwe <- function(i, N, n) {
   
   U <- runif(N, (i - 1) / m, i / m)
   D <- sqrt(qchisq(U, df = n))
 
-  # Losowanie kierunku na sferze jednostkowej
+  # Losowanie kierunku na sferze normaliz.
   
   xi <- matrix(rnorm(n * N), nrow = n)
   
-  # Normalizacja kolumn
+  # normalizacja kolumn
   
   kierunek <- sweep(xi, 2, sqrt(colSums(xi^2)), "/")
 
-  # Przeskalowanie każdego wektora przez wylosowany promień $D$
+  # przeskalowanie każdego wektora przez wylosowany promień D
   
   sweep(kierunek, 2, D, "*")
 }
@@ -533,7 +537,7 @@ estymator_strat <- function(typ_alokacji, n, A) {
 
     for (i in seq_len(m)) {
 
-      # Losowanie z i-tej warstwy
+      # losowanie z i-tej warstwy
       
       Z <- losuj_warstwe(i, R_i[i], n)
 
@@ -632,7 +636,7 @@ wyniki_c <- podsumowanie_payoff(srednia_par, wyniki_a_n1$SE)
 
 # zmienna kontrolna(wektor)
 
-# B=A*Z
+# X=B=A*Z, ale A=1
 
 X <- Z_n1[1, ]  # X = B(1) \sim N(0,1), E[X] = 0
 
@@ -680,7 +684,7 @@ wyniki <- data.frame(
 
 # wyniki dla n=1
 
-## redukcje wariancji dla stratyfikowanych
+## redukcje wariancji dla stratyfikowanych i n=1
 
 wyniki_b_prop_n1$Redukcja_wariancji <-
   100 * (1 - wyniki_b_prop_n1$SE^2 / wyniki_a_n1$SE^2)
@@ -716,45 +720,60 @@ wyniki_n1 <- data.frame(
 
 # wybór R
 
+## funkcja pomocnicza dla n = 1, C = Inf
+wyplata_n1 <- function(Z_mat) {
+  S <- symulacja_GBM(Z_mat, S0, mi_g, sigma, A1)
+  as.numeric(payoff(S, K, r, Inf))
+}
 
 
-payoff <- function(Z) exp(-r) * pmax(S0 * exp(mi_g + sigma * Z) - K, 0)
-losuj  <- function(i, N) sample(c(-1, 1), N, TRUE) * sqrt(qchisq(runif(N, (i - 1) / m, i / m), 1))
-
-R_vec <- c(100, 10000, 40000, 100000)
+R_vec <- c(100, 1000, 10000, 50000, 100000)
 
 df_R <- do.call(rbind, lapply(R_vec, function(R) {
-  Z <- rnorm(R)
-  Y <- payoff(Z)
-
-  # Stratyfikacja proporcjonalna
-  sp <- sapply(1:m, function(i) payoff(losuj(i, R / m)))
-
-  # Stratyfikacja optymalna (po 20 na warstwę)
+  # CMC
+  Z <- matrix(rnorm(R), nrow = 1)
+  Y <- wyplata_n1(Z)
   
-  sig <- sapply(1:m, function(i) sd(payoff(losuj(i, 20))))
-  udzialy <- if (sum(sig) == 0) rep(1 / m, m) else sig / sum(sig)
-  R_opt <- floor((R - 2 * m) * udzialy) + 2
-  R_opt[1] <- R_opt[1] + (R - sum(R_opt))
-  so <- lapply(1:m, function(i) payoff(losuj(i, R_opt[i])))
-
-  # Antytetyczny i Control Variate
+  # stratyfikacja
+  R_prop <- alokacja_proporcjonalna(R)
+  sp <- lapply(seq_len(m), function(i)
+    wyplata_n1(losuj_warstwe(i, R_prop[i], n1)))
   
-  Za <- rnorm(R / 2)
-  Ya <- (payoff(Za) + payoff(-Za)) / 2
-  Ycv <- Y - (cov(Y, Z) / var(Z)) * Z
-
+  sig <- sapply(seq_len(m), function(i)
+    sd(wyplata_n1(losuj_warstwe(i, na_warstwe, n1))))
+  R_opt <- alokacja_optymalna(sig, R)
+  so <- lapply(seq_len(m), function(i)
+    wyplata_n1(losuj_warstwe(i, R_opt[i], n1)))
+  
+  # antytetyczny
+  Za <- matrix(rnorm(R / 2), nrow = 1)
+  Ya <- (wyplata_n1(Za) + wyplata_n1(-Za)) / 2
+  
+  # zmienna kontrolna
+  X <- Z[1, ]
+  Ycv <- Y - (cov(Y, X) / var(X)) * X
+  
+  # wynik do zwrotu przez funkcję (Metoda, R, Estymacja, SE)
   data.frame(
     R = R,
-    Metoda = c("CMC", "Strat. prop.", "Strat. opt.", "Antytetyczny", "Control Variate"),
-    Est = c(mean(Y), mean(sp), mean(sapply(so, mean)), mean(Ya), mean(Ycv)),
-    SE = c(sd(Y) / sqrt(R),
-           sqrt(sum(apply(sp, 2, var) / (R / m)) / m^2),
-           sqrt(sum(sapply(so, var) / R_opt) / m^2),
-           sd(Ya) / sqrt(R / 2),
-           sd(Ycv) / sqrt(R))
+    Metoda = c(
+      "CMC",
+      "Strat. proporcjonalna",
+      "Strat. optymalna",
+      "Antytetyczny",
+      "Zmienna kontrolna"
+    ),
+    Est = c(mean(Y), mean(sapply(sp, mean)), mean(sapply(so, mean)), mean(Ya), mean(Ycv)),
+    SE = c(
+      sd(Y) / sqrt(R),
+      sqrt(sum(sapply(sp, var) / R_prop) / m^2),
+      sqrt(sum(sapply(so, var) / R_opt) / m^2),
+      sd(Ya) / sqrt(R / 2),
+      sd(Ycv) / sqrt(R)
+    )
   )
 }))
+
 
 
 
@@ -858,12 +877,29 @@ redukcja_wyniki_n1 <- wyniki_n1 %>%
 ## wybór R
 
 wybor_R <- ggplot(df_R, aes(factor(R), Est, color = Metoda, group = Metoda)) +
-  geom_hline(yintercept = BS, linetype = "dashed") +
+  geom_hline(yintercept = bs,
+             linetype = "dashed",
+             color = "darkblue") +
   geom_point(position = position_dodge(0.3), size = 2) +
-  geom_errorbar(aes(ymin = Est - 1.96 * SE, ymax = Est + 1.96 * SE),
-                position = position_dodge(0.3), width = 0.2) +
+  geom_errorbar(
+    aes(ymin = Est - 1.96 * SE, ymax = Est + 1.96 * SE),
+    position = position_dodge(0.3),
+    width = 0.2
+  ) +
   scale_y_continuous(breaks = seq(0, 30, by = 2)) +
-  labs(x = "R", y = "Cena opcji", color = "Metoda")
+  labs(
+    x = "liczba symulacji R",
+    y = "Cena opcji",
+    color = "Metoda",
+    title = "Zbieżność estymatorów do wartości Blacka-Scholesa",
+    subtitle = "Opcja europejska (n = 1, C = ∞) | Słupki błędów: 95% przedział ufności"
+  ) +
+  theme(
+    plot.title = element_text(face = "bold"),
+    legend.box = "vertical",
+    legend.title.position = "top",
+    legend.title = element_text(face = "bold")
+  )
 
 ## trajektorie i bariera: 
 
@@ -882,10 +918,34 @@ dane_trajektorie <- data.frame(
 trajektorie_barier <- ggplot(dane_trajektorie, aes(t, S, group = id, color = kolor)) +
   geom_line(alpha = 0.25, linewidth = 0.3) +
   geom_hline(yintercept = q95, linetype = "dashed", color = "darkred") +
-  scale_y_continuous(breaks = seq(0, 360, by = 20)) +
+  scale_y_continuous(breaks = seq(0, 460, by = 20)) +
   scale_color_manual(values = c("FALSE" = "grey65", "TRUE" = "red"), guide = "none") +
-  labs(x = "czas", y = "Wartość ceny aktywa w czasie")
+  labs(x = "Czas", y = "Wartość ceny aktywa")
 
+
+# wybór n
+
+# wybor_n <- ggplot(df_n, aes(factor(n), Est, color = Metoda, group = Metoda))+
+#   geom_point(position = position_dodge(0.3), size = 2) +
+#   geom_errorbar(
+#     aes(ymin = Est - 1.96 * SE, ymax = Est + 1.96 * SE),
+#     position = position_dodge(0.3),
+#     width = 0.2
+#   ) +
+#   scale_y_continuous(breaks = seq(0, 30, by = 2)) +
+#   labs(
+#     x = "liczba podziałów odcinka [0,1] (n)",
+#     y = "Cena opcji",
+#     color = "Metoda",
+#     title = "Zbieżność estymatorów w zależności od n",
+#     subtitle = paste0("Opcja up-and-out dla n = ",n,", C=",c, "| Słupki błędów: 95% przedział ufności")
+#   ) +
+#   theme(
+#     plot.title = element_text(face = "bold"),
+#     legend.box = "vertical",
+#     legend.title.position = "top",
+#     legend.title = element_text(face = "bold")
+#   )
 
 #ten wykres jakoś trzeba rozdzielić może na dyskretne n?
 
@@ -955,22 +1015,29 @@ wybor_R
 
 ```
 
+Można zauważyć, że dla małych(100, 1000) wartości R estymowane wartości oraz ich przedziały ufności odbiegają od przerywanej linii, która przedstawia dokładną wartość wyznaczoną za pomocą wzoru Blacka-Scholesa teoretycznie $\approx$ `r round(bs,5)`.
+Zachodzi zależność: im większa liczba symulacji R, tym lepiej/bardziej wszystkie estymatory zbiegają do wartości "teoretycznej". 
+
+W tym przypadku najszybciej stabilizuje się estymator wykorzystujący zmienną kontrolną, który charakteryzuje się najmniejszymi wahaniami oraz najwęższymi przedziałami ufności.
+Natomiast najwolniej stabilizuje się CMC, co może wynikać m.in. z dużej wariancji wypłaty call spowodowanej nieograniczonym payoffem.
+
+Próbując optymalizować koszt obliczeniowy oraz stabilność oszacowań (szerokość przedziałów ufności) wybrane zostało $R = 50\,000$. (Warto dodać, że $R=10\,000$ również byłoby całkiem optymalnym wyborem. Zdecydowałam się jednak na większą liczbę R ze względu na lepszą wydajność komputera, który dobrze radzi sobie z jeszcze większymi R, ale należy pozostać rozsądnym.)
+
 ## Wybór barier C
 
 \hypertarget{Wybór barier C}{}
-
-Na wykresie przedstawiono trajektorie geometrycznego ruchu Browna wygenerowane z $R = 100\,000$ symulacji dla parametrów bazowych ($S_0 = 100$, $r = 0,05$, $\sigma^2 = 0,125$, $n = 100$). Kolorem czerwonym oznaczono te trajektorie, w których cena końcowa $S(1)$ osiąga lub przekracza 95-ty kwantyl ($q_{95} \approx 177$, zaznaczony poziomą czerwoną linią). 
-
-Dla opcji europejskiej ($C = \infty$) to właśnie te ogonowe (czerwone) trajektorie silnie zawyżają wariancję CMC, podczas gdy przy wprowadzeniu bariery typu up-and-out większość z nich zostaje wyzerowana przed momentem zapadalności, co zmienia wycenę opcji i skuteczność metod redukcji wariancji.
-
-Optymalnymi wyborami będą bariery $C=110$ oraz $C=125$.
-
 
 ```{r trajektorie_barier}
 
 trajektorie_barier
 
 ```
+
+Na wykresie przedstawiono trajektorie geometrycznego ruchu Browna wygenerowane z $R = 50\,000$ i $n=1000$. Kolorem czerwonym oznaczono te trajektorie, w których cena końcowa $S(1)$ osiąga lub przekracza 95-ty kwantyl ($q_{95} \approx 177$, zaznaczony poziomą czerwoną linią). 
+
+Dla opcji europejskiej ($C = \infty$) to właśnie te ogonowe (czerwone) trajektorie silnie zawyżają wariancję CMC, podczas gdy przy wprowadzeniu bariery typu up-and-out większość z nich zostanie wyzerowana w momencie zapadalności, co zmienia wycenę opcji i skuteczność metod redukcji wariancji.
+
+**Optymalnymi wyborami będą bariery $C=120$ oraz $C=140$.**
 
 ## Wybór n
 
