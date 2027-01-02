@@ -57,8 +57,9 @@ sigma <- sqrt(sigma2)
 mi_g <- r - sigma2 / 2  # mi gwiazdka - opisana w raporcie
 S0 <- 100
 K <- 100
-n <- 100
-R <- 50000             # liczba trajektorii(symulacji)
+n <- 10
+n_wartosci <- c(1, 100, 500, 1000)
+R <- 5000         # liczba trajektorii(symulacji)
 
 c_wartosci <- c(120, 140, Inf)
 
@@ -410,15 +411,10 @@ Z <- matrix(rnorm(n * R), nrow = n)
 S <- symulacja_GBM(Z, S0, mi_g, sigma, A)
 
 
-payoff_a <- payoff(S, K, r, c_wartosci)
-
-
-wyniki_a <- podsumowanie_payoff(payoff_a)
-
 # b) Estymator stratyfikowany
 
-m <- max(2, round(log(n)))           # liczba warstw
-na_warstwe <- 50                     # liczba symulacji w każdej warstwie (potrzebne do obliczenia sigma_i)
+m <- 10                              # liczba warstw, 
+na_warstwe <- 100                    # liczba symulacji w każdej warstwie (potrzebne do obliczenia sigma_i)
 
 # co najmniej dwie obserwacje w warstwie
 
@@ -496,7 +492,7 @@ alokacja_optymalna <- function(sigma_i, R) {
 
 # Estymator stratyfikowany
 
-estymator_strat <- function(typ_alokacji, n, A) {
+estymator_strat <- function(typ_alokacji, n, A, Z) {
 
   # Próba potrzebna do alokacji optymalnej (oszacowanie sigmy)
   
@@ -567,20 +563,59 @@ estymator_strat <- function(typ_alokacji, n, A) {
 }
 
 
-# Wyniki dla obu alokacji
+# n, C, estymatory, SE, Redukcja wariancji dla CMC i obu stratyfikacji dla konkretnych n
 
-wyniki_b_prop <- estymator_strat("proporcjonalna", n = n, A = A)
-wyniki_b_opt <- estymator_strat("optymalna", n = n, A = A)
+symulacje_dla_n <- function(n_wartosci) {
+
+  wyniki <- list()
+
+  for (n in n_wartosci) {
+
+    Sigma <- outer(1:n, 1:n, pmin) / n
+    A <- t(chol(Sigma))
+
+    # CMC
+    Z <- matrix(rnorm(n * R), nrow = n)
+    S <- symulacja_GBM(Z, S0, mi_g, sigma, A)
+    payoff_a <- payoff(S, K, r, c_wartosci)
+    wyniki_a <- podsumowanie_payoff(payoff_a)
+
+    # Stratyfikacja
+    wyniki_b_prop <- estymator_strat(
+      "proporcjonalna", n = n, A = A
+    )
+
+    wyniki_b_opt <- estymator_strat(
+      "optymalna", n = n, A = A
+    )
+
+    # Zapis wyników
+    wyniki[[as.character(n)]] <- data.frame(
+      n = n,
+      C = c_wartosci,
+
+      CMC = wyniki_a$Oszacowanie,
+      CMC_SE = wyniki_a$SE,
+
+      Strat_Prop = wyniki_b_prop$Oszacowanie,
+      Strat_Prop_SE = wyniki_b_prop$SE,
+      Strat_Prop_RV =
+        100 * (1 - wyniki_b_prop$SE^2 / wyniki_a$SE^2),
+
+      Strat_Opt = wyniki_b_opt$Oszacowanie,
+      Strat_Opt_SE = wyniki_b_opt$SE,
+      Strat_Opt_RV =
+        100 * (1 - wyniki_b_opt$SE^2 / wyniki_a$SE^2)
+    )
+  }
+
+  do.call(rbind, wyniki)
+}
 
 
-# Redukcja wariancji względem CMC
+# Porównanie wyników CMC i obu stratyfikacji dla n
 
-wyniki_b_prop$Redukcja_wariancji <-
-  (1 - wyniki_b_prop$SE^2 / wyniki_a$SE^2) * 100
-
-wyniki_b_opt$Redukcja_wariancji <-
-  (1 - wyniki_b_opt$SE^2 / wyniki_a$SE^2) * 100
-
+wyniki_n <- symulacje_dla_n(n_wartosci)
 
 
 # c) i d) 
@@ -597,11 +632,17 @@ S_n1 <- symulacja_GBM(Z_n1, S0, mi_g, sigma, A1)
 
 payoff_a_n1 <- payoff(S_n1, K, r, c_wartosci)
 
-wyniki_a_n1 <- podsumowanie_payoff(payoff_a_n1)
+# wyniki CMC i stratyfikowane dla n=1
 
-wyniki_b_prop_n1 <- estymator_strat("proporcjonalna", n = n1, A = A1)
+wyniki_1 <- wyniki_n %>%
+  filter(n == 1)
 
-wyniki_b_opt_n1  <- estymator_strat("optymalna", n = n1, A = A1)
+
+
+
+
+
+
 
 # c) Antytetyczny estymator 
 
@@ -627,7 +668,7 @@ payoff_minus <- payoff(
 
 srednia_par <- (payoff_plus + payoff_minus) / 2
 
-wyniki_c <- podsumowanie_payoff(srednia_par, wyniki_a_n1$SE)
+wyniki_c <- podsumowanie_payoff(srednia_par, wyniki_1$CMC_SE)
 
 
 
@@ -660,53 +701,31 @@ for (j in seq_along(c_wartosci)) {
   wyniki_d$SE[j] <- sd(Y_skorygowane) / sqrt(R)
   
   wyniki_d$Redukcja_wariancji[j] <-
-    (1 - wyniki_d$SE[j]^2 / wyniki_a_n1$SE[j]^2) * 100
+    (1 - wyniki_d$SE[j]^2 / wyniki_1$CMC_SE[j]^2) * 100
 }
 
 
 
-# Porównanie wyników CMC i obu stratyfikacji dla n
 
-wyniki <- data.frame(
-  C = c_wartosci,
 
-  CMC = wyniki_a$Oszacowanie,
-  CMC_SE = wyniki_a$SE,
 
-  Strat_Prop = wyniki_b_prop$Oszacowanie,
-  Strat_Prop_SE = wyniki_b_prop$SE,
-  Strat_Prop_RV = wyniki_b_prop$Redukcja_wariancji,
-
-  Strat_Opt = wyniki_b_opt$Oszacowanie,
-  Strat_Opt_SE = wyniki_b_opt$SE,
-  Strat_Opt_RV = wyniki_b_opt$Redukcja_wariancji
-)
 
 # wyniki dla n=1
 
-## redukcje wariancji dla stratyfikowanych i n=1
-
-wyniki_b_prop_n1$Redukcja_wariancji <-
-  100 * (1 - wyniki_b_prop_n1$SE^2 / wyniki_a_n1$SE^2)
-
-wyniki_b_opt_n1$Redukcja_wariancji <-
-  100 * (1 - wyniki_b_opt_n1$SE^2 / wyniki_a_n1$SE^2)
-
-## wyniki łącznie dla n=1
 
 wyniki_n1 <- data.frame(
   C = c_wartosci,
 
-  CMC = wyniki_a_n1$Oszacowanie,
-  CMC_SE = wyniki_a_n1$SE,
+  CMC = wyniki_1$CMC,
+  CMC_SE = wyniki_1$CMC_SE,
 
-  Strat_Prop = wyniki_b_prop_n1$Oszacowanie,
-  Strat_Prop_SE = wyniki_b_prop_n1$SE,
-  Strat_Prop_RV = wyniki_b_prop_n1$Redukcja_wariancji,
+  Strat_Prop = wyniki_1$Strat_Prop,
+  Strat_Prop_SE = wyniki_1$Strat_Prop_SE,
+  Strat_Prop_RV = wyniki_1$Strat_Prop_RV,
 
-  Strat_Opt = wyniki_b_opt_n1$Oszacowanie,
-  Strat_Opt_SE = wyniki_b_opt_n1$SE,
-  Strat_Opt_RV = wyniki_b_opt_n1$Redukcja_wariancji,
+  Strat_Opt = wyniki_1$Strat_Opt,
+  Strat_Opt_SE = wyniki_1$Strat_Opt_SE,
+  Strat_Opt_RV = wyniki_1$Strat_Opt_RV,
 
   Antytetyczny = wyniki_c$Oszacowanie,
   Antytetyczny_SE = wyniki_c$SE,
@@ -777,75 +796,25 @@ df_R <- do.call(rbind, lapply(R_vec, function(R) {
 
 
 
+# Obróbka danych do wykresów
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-# Obróbka danych do wykresu
-
-ceny_long <- bind_rows(
-  lapply(
-    c("CMC", "Stratyfikacja proporcjonalna",
-      "Stratyfikacja optymalna"),
-    function(m) {
-      i <- match(m, c(
-        "CMC", "Stratyfikacja proporcjonalna",
-        "Stratyfikacja optymalna"
-      ))
-
-      data.frame(
-        C = wyniki$C,
-        Metoda = m,
-        Oszacowanie = wyniki[[c(
-          "CMC", "Strat_Prop", "Strat_Opt"
-        )[i]]],
-        SE = wyniki[[c(
-          "CMC_SE", "Strat_Prop_SE", "Strat_Opt_SE"
-        )[i]]]
-      )
-    }
-  )
-) %>%
+redukcja_1000 <- wyniki_n %>%
+  filter(n == 1000) %>%
+  select(n, C, Strat_Prop_RV, Strat_Opt_RV) %>%
+  pivot_longer(
+    cols = c(Strat_Prop_RV, Strat_Opt_RV),
+    names_to = "Metoda",
+    values_to = "Redukcja"
+  ) %>%
   mutate(
-    C = factor(C, levels = c_wartosci),
-    Metoda = factor(Metoda, levels = c(
-      "CMC", "Stratyfikacja proporcjonalna",
-      "Stratyfikacja optymalna"
-    )),
-    Lower = Oszacowanie - z_kryt * SE,
-    Upper = Oszacowanie + z_kryt * SE
+    Metoda = recode(
+      Metoda,
+      "Strat_Prop_RV" = "Stratyfikacja proporcjonalna",
+      "Strat_Opt_RV" = "Stratyfikacja optymalna"
+    )
   )
-
-
-
-
-
-redukcja_wyniki <- wyniki %>%
-  select(C, Strat_Prop_RV, Strat_Opt_RV) %>%
-  pivot_longer(cols = -C,
-               names_to = "Metoda",
-               values_to = "Redukcja") %>%
-  mutate(Metoda = recode(Metoda,
-                         "Strat_Prop_RV" = "Stratyfikacja proporcjonalna",
-                         "Strat_Opt_RV"  = "Stratyfikacja optymalna"))
-
 
 redukcja_wyniki_n1 <- wyniki_n1 %>%
   select(C,
@@ -868,6 +837,35 @@ redukcja_wyniki_n1 <- wyniki_n1 %>%
   )
 
 
+df_n <- wyniki_n %>%
+  filter(C != Inf, n != 1)%>%
+  select(n, C, CMC, CMC_SE,
+         Strat_Prop, Strat_Prop_SE,
+         Strat_Opt, Strat_Opt_SE) %>%
+  pivot_longer(
+    cols = -c(n, C),
+    names_to = "Metoda",
+    values_to = "Wartosc"
+  ) %>%
+  mutate(
+    Typ = ifelse(grepl("_SE$", Metoda), "SE", "Est"),
+    Metoda = sub("_SE$", "", Metoda)
+  ) %>%
+  pivot_wider(
+    names_from = Typ,
+    values_from = Wartosc
+  ) %>%
+  mutate(
+    Metoda = factor(
+      Metoda,
+      levels = c("CMC", "Strat_Prop", "Strat_Opt"),
+      labels = c(
+        "CMC",
+        "Stratyfikacja proporcjonalna",
+        "Stratyfikacja optymalna"
+      )
+    )
+  )
 
 
 
@@ -882,7 +880,7 @@ wybor_R <- ggplot(df_R, aes(factor(R), Est, color = Metoda, group = Metoda)) +
              color = "darkblue") +
   geom_point(position = position_dodge(0.3), size = 2) +
   geom_errorbar(
-    aes(ymin = Est - 1.96 * SE, ymax = Est + 1.96 * SE),
+    aes(ymin = Est - z_kryt * SE, ymax = Est + z_kryt * SE),
     position = position_dodge(0.3),
     width = 0.2
   ) +
@@ -892,7 +890,7 @@ wybor_R <- ggplot(df_R, aes(factor(R), Est, color = Metoda, group = Metoda)) +
     y = "Cena opcji",
     color = "Metoda",
     title = "Zbieżność estymatorów do wartości Blacka-Scholesa",
-    subtitle = "Opcja europejska (n = 1, C = ∞) | Słupki błędów: 95% przedział ufności"
+    subtitle = "Opcja europejska (n = 1, C = ∞) | 95% przedział ufności"
   ) +
   theme(
     plot.title = element_text(face = "bold"),
@@ -904,6 +902,7 @@ wybor_R <- ggplot(df_R, aes(factor(R), Est, color = Metoda, group = Metoda)) +
 ## trajektorie i bariera: 
 
 # 95 kwantyl trajektorii
+
 
 q95 <- quantile(S[n, ], 0.95)
 ind <- c(sample(which(S[n, ] < q95), 1000), sample(which(S[n, ] >= q95), 200))
@@ -917,60 +916,39 @@ dane_trajektorie <- data.frame(
 
 trajektorie_barier <- ggplot(dane_trajektorie, aes(t, S, group = id, color = kolor)) +
   geom_line(alpha = 0.25, linewidth = 0.3) +
-  geom_hline(yintercept = q95, linetype = "dashed", color = "darkred") +
+  geom_hline(yintercept = q95,
+             linetype = "dashed",
+             color = "darkred") +
   scale_y_continuous(breaks = seq(0, 460, by = 20)) +
-  scale_color_manual(values = c("FALSE" = "grey65", "TRUE" = "red"), guide = "none") +
+  scale_color_manual(values = c("FALSE" = "grey65", "TRUE" = "red"),
+                     guide = "none") +
   labs(x = "Czas", y = "Wartość ceny aktywa")
 
 
 # wybór n
 
-# wybor_n <- ggplot(df_n, aes(factor(n), Est, color = Metoda, group = Metoda))+
-#   geom_point(position = position_dodge(0.3), size = 2) +
-#   geom_errorbar(
-#     aes(ymin = Est - 1.96 * SE, ymax = Est + 1.96 * SE),
-#     position = position_dodge(0.3),
-#     width = 0.2
-#   ) +
-#   scale_y_continuous(breaks = seq(0, 30, by = 2)) +
-#   labs(
-#     x = "liczba podziałów odcinka [0,1] (n)",
-#     y = "Cena opcji",
-#     color = "Metoda",
-#     title = "Zbieżność estymatorów w zależności od n",
-#     subtitle = paste0("Opcja up-and-out dla n = ",n,", C=",c, "| Słupki błędów: 95% przedział ufności")
-#   ) +
-#   theme(
-#     plot.title = element_text(face = "bold"),
-#     legend.box = "vertical",
-#     legend.title.position = "top",
-#     legend.title = element_text(face = "bold")
-#   )
-
-#ten wykres jakoś trzeba rozdzielić może na dyskretne n?
-
-przedzialy_ufnosci<-ggplot(ceny_long, aes(x = factor(C), y = Oszacowanie,
-                      color = Metoda, group = Metoda)) +
-  geom_point(
-    position = position_dodge(width = 0.5),
-    size = 1
-  ) +
+wybor_n <- ggplot(df_n, aes(
+  x = factor(n),
+  y = Est,
+  color = Metoda,
+  group = Metoda
+)) +
+  geom_point(position = position_dodge(0.3), size = 2) +
   geom_errorbar(
-    aes(ymin = Lower, ymax = Upper),
-    position = position_dodge(width = 0.5),
-    width = 0.2,
-    linewidth = 0.8
+    aes(ymin = Est - z_kryt * SE, ymax = Est + z_kryt * SE),
+    position = position_dodge(0.3),
+    width = 0.15
   ) +
+  facet_wrap(~ C) +
   labs(
-    title = "Oszacowania cen opcji wraz z przedziałami ufności",
-    x = "Bariera C",
-    y = "Oszacowana wartość opcji",
-    color = "Estymator"
+    x = "Liczba podziałów przedziału [0,1] (n)",
+    y = "Cena opcji",
+    color = "Metoda",
+    title = "Zbieżność estymatorów w zależności od n",
+    subtitle = "95% przedziały ufności"
   ) +
-  theme(
-    plot.title = element_text(face = "bold"),
-    legend.position = "bottom"
-  )
+  theme(plot.title = element_text(face = "bold"),
+        legend.position = "bottom")
 
 
 
@@ -1041,23 +1019,21 @@ Dla opcji europejskiej ($C = \infty$) to właśnie te ogonowe (czerwone) trajekt
 
 ## Wybór n
 
+```{r wybor_n}
 
-## Przedziały ufności
-
-```{r przedzialy_ufnosci}
-
-przedzialy_ufnosci
+wybor_n
 
 ```
 
-## Redukcja wariancji dla n=100
+Dla obu barier różnica w wartości ceny opcji jest nieznaczna ze wzrostem n, więc optymalizując koszta i biorąc pod uwagę niewielką poprawę efetywnośi estymatorów można wybrać n=100. Wykresy wskazują na niewielki wpływ częstszego badania ceny aktywa w czasie (dzielenia na mniejsze przedziały). W ogólności sugerowane jest używanie $n = 100$, natomiast jeżeli wyniki zostały już obliczone dla $n = 1000$ skorzystam z nich w analizie redukcji wariancji.
 
+
+## Redukcja wariancji dla n=1000
 
 
 ```{r wykres_wyników}
 
-wykres_redukcji(redukcja_wyniki,n)
-
+wykres_redukcji(redukcja_1000,1000)
 
 ```
 
@@ -1069,3 +1045,6 @@ wykres_redukcji(redukcja_wyniki_n1,n1)
 
 
 ```
+
+
+## Podsumowanie
